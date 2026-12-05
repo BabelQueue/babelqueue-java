@@ -90,6 +90,15 @@ final class Json {
         sb.append('"');
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
+            // A host string can hold an unpaired surrogate, which has no UTF-8 form: refuse it instead of letting the
+            // encoder turn it into '?' or U+FFFD (ADR-0045, encode side).
+            if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+                sb.append(c).append(s.charAt(++i));
+                continue;
+            }
+            if (Character.isSurrogate(c)) {
+                throw new BabelQueueException("Cannot encode a string with an unpaired surrogate at index " + i);
+            }
             switch (c) {
                 case '"' -> sb.append("\\\"");
                 case '\\' -> sb.append("\\\\");
@@ -258,11 +267,23 @@ final class Json {
                         case 'r' -> sb.append('\r');
                         case 't' -> sb.append('\t');
                         case 'u' -> {
-                            if (i + 4 > s.length()) {
-                                throw error("invalid \\u escape");
+                            char unit = (char) hex4();
+                            if (Character.isHighSurrogate(unit)) {
+                                // A high surrogate escape must be followed by its low half (ADR-0045, I-JSON).
+                                if (i + 2 > s.length() || s.charAt(i) != '\\' || s.charAt(i + 1) != 'u') {
+                                    throw error("unpaired surrogate escape");
+                                }
+                                i += 2;
+                                char low = (char) hex4();
+                                if (!Character.isLowSurrogate(low)) {
+                                    throw error("unpaired surrogate escape");
+                                }
+                                sb.append(unit).append(low);
+                            } else if (Character.isLowSurrogate(unit)) {
+                                throw error("unpaired surrogate escape");
+                            } else {
+                                sb.append(unit);
                             }
-                            sb.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
-                            i += 4;
                         }
                         default -> throw error("invalid escape '\\" + e + "'");
                     }
@@ -270,6 +291,30 @@ final class Json {
                     sb.append(c);
                 }
             }
+        }
+
+        /** Reads the four ASCII hex digits of a {@code \\u} escape (RFC 8259); no sign, no Unicode digits. */
+        private int hex4() {
+            if (i + 4 > s.length()) {
+                throw error("invalid \\u escape");
+            }
+            int code = 0;
+            for (int k = 0; k < 4; k++) {
+                char h = s.charAt(i + k);
+                int digit;
+                if (h >= '0' && h <= '9') {
+                    digit = h - '0';
+                } else if (h >= 'a' && h <= 'f') {
+                    digit = h - 'a' + 10;
+                } else if (h >= 'A' && h <= 'F') {
+                    digit = h - 'A' + 10;
+                } else {
+                    throw error("invalid \\u escape");
+                }
+                code = code * 16 + digit;
+            }
+            i += 4;
+            return code;
         }
 
         private Boolean parseBoolean() {

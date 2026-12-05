@@ -22,6 +22,9 @@ import java.util.Map;
  *       and {@code dead_letter} are object-or-null and numbers inside {@code data} are finite doubles. Member names are
  *       case-sensitive and every occurrence of a duplicated key is checked; any other member is only checked for
  *       syntax;</li>
+ *   <li>any JSON string in it (a member name or value, at any depth) carries a {@code \\u} surrogate escape that does not
+ *       form a valid pair: a high surrogate not immediately followed by a low-surrogate escape, or a low surrogate on
+ *       its own (I-JSON, RFC 7493 2.1; ADR-0045);</li>
  *   <li>it nests deeper than {@link #MAX_DEPTH} levels. The limit is a fixed, thread-independent constant: the
  *       recursive reader behind {@link EnvelopeCodec#decode(String)} carries that depth on any practical thread stack,
  *       so the verdict never depends on which thread classifies the body. The limit is specific to the Java core: Go and
@@ -458,19 +461,23 @@ public final class BodyVerdict {
                     case 'r' -> out.append('\r');
                     case 't' -> out.append('\t');
                     case 'u' -> {
-                        if (i + 4 > s.length()) {
-                            throw new Reject("invalid unicode escape.");
-                        }
-                        int code = 0;
-                        for (int k = 0; k < 4; k++) {
-                            int digit = hexDigit(s.charAt(i + k));
-                            if (digit < 0) {
-                                throw new Reject("invalid unicode escape.");
+                        char unit = (char) hex4();
+                        if (Character.isHighSurrogate(unit)) {
+                            // I-JSON (RFC 7493 2.1, ADR-0045): a high surrogate escape needs its low half right after.
+                            if (i + 2 > s.length() || s.charAt(i) != '\\' || s.charAt(i + 1) != 'u') {
+                                throw new Reject("unpaired surrogate escape.");
                             }
-                            code = code * 16 + digit;
+                            i += 2;
+                            char low = (char) hex4();
+                            if (!Character.isLowSurrogate(low)) {
+                                throw new Reject("unpaired surrogate escape.");
+                            }
+                            out.append(unit).append(low);
+                        } else if (Character.isLowSurrogate(unit)) {
+                            throw new Reject("unpaired surrogate escape.");
+                        } else {
+                            out.append(unit);
                         }
-                        i += 4;
-                        out.append((char) code);
                     }
                     default -> throw new Reject("invalid escape at index " + (i - 1) + ".");
                 }
@@ -478,6 +485,23 @@ public final class BodyVerdict {
         }
 
         // -- lexing helpers ----------------------------------------------------------------------
+
+        /** The four ASCII hex digits of a {@code \\u} escape, as a code unit; advances past them. */
+        private int hex4() {
+            if (i + 4 > s.length()) {
+                throw new Reject("invalid unicode escape.");
+            }
+            int code = 0;
+            for (int k = 0; k < 4; k++) {
+                int digit = hexDigit(s.charAt(i + k));
+                if (digit < 0) {
+                    throw new Reject("invalid unicode escape.");
+                }
+                code = code * 16 + digit;
+            }
+            i += 4;
+            return code;
+        }
 
         private void literal(String word) {
             if (!s.startsWith(word, i)) {
