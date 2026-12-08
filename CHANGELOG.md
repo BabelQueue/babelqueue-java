@@ -9,6 +9,24 @@ The envelope wire format is versioned separately by `meta.schema_version`
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-05
+
+Aligns the core with conformance 1.13.0 (ADR-0045, ACTION_PLAN X-30). The envelope stays at `schema_version: 1`; nothing
+changes on the wire for a conforming producer.
+
+### Changed
+- **A JSON string that carries an unpaired surrogate escape (`\ud800` ... `\udfff` without its other half) now makes the
+  body poison** (I-JSON, RFC 7493 section 2.1). It applies to every string of the body: member names and values, at any
+  depth, in `data` and in unknown members alike. `BodyVerdict.classify` returns `POISON` for it, and `EnvelopeCodec.decode`
+  (whose parser shares the rule) returns an identity-less envelope, so it takes the poison route like any other undecodable
+  body. Before, the escape was accepted and a re-encode wrote `?`. Valid pairs in either hex case, an escaped backslash
+  before `ud800` and a raw non-BMP character stay `ok`.
+- The encoder refuses a host string that holds an unpaired surrogate (`BabelQueueException`) instead of writing `?`.
+- The `\u` escape of the internal JSON reader accepts only four ASCII hex digits (no sign, no Unicode digits), like
+  `BodyVerdict`.
+- Vendored conformance suite 1.11.0 -> 1.13.0: `identity_verdict` 97 -> 127 cases (30 `surrogate ...` rows). The Redis,
+  Pulsar and version-gate blocks of 1.13.0 belong to other bindings and are not run by this core.
+
 ## [1.16.0] - 2026-11-11
 
 Brings the opt-in payload validator (ADR-0024, `com.babelqueue.schema`) to parity with the other SDKs, as locked by the

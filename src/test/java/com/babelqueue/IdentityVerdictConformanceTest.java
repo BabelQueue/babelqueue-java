@@ -26,7 +26,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class IdentityVerdictConformanceTest {
 
-    private static final int CASES = 97;
+    private static final int CASES = 127;
 
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> cases() {
@@ -120,7 +120,7 @@ class IdentityVerdictConformanceTest {
         "{\"job\":\"urn:x\",\"meta\":{\"schema_version\":2}}",
         "{\"job\":\"urn:x\",\"meta\":{\"created_at\":9223372036854775807,\"id\":null}}",
         "{\"job\":\"urn:x\",\"dead_letter\":{\"failed_at\":1,\"error\":null}}",
-        "{\"job\":\"urn:x\",\"data\":{\"n\":1e300,\"s\":\"\\ud800\"},\"\\ud800\":1}",
+        "{\"job\":\"urn:x\",\"data\":{\"n\":1e300,\"s\":\"\\ud83d\\ude00\"},\"\\ud83d\\ude00\":1}",
     })
     void wellTypedMembersOfAnIdentifiedBodyAreOk(String body) {
         assertTrue(BodyVerdict.classify(body).isOk(), body);
@@ -169,6 +169,49 @@ class IdentityVerdictConformanceTest {
         BodyVerdict.Result verdict = BodyVerdict.classify(body);
         assertTrue(verdict.isPoison(), body);
         assertTrue(verdict.cause().contains("unicode escape"), verdict.cause());
+    }
+
+    /**
+     * ADR-0045 (I-JSON, RFC 7493 2.1): a surrogate escape that does not form a valid pair is poison wherever it sits in
+     * the body, in a member name as well as a value; a valid pair is ok in either hex case.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\\ud800\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\\udc00\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\\ud800x\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\\ud83d\\ude00\\ud800\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\\ud83d\\ud83d\\ude00\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\\ude00\\ud83d\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\\ud800\\u0041\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"\\ud800\":1}}",
+        "{\"job\":\"urn:x\",\"\\udfff\":1}",
+        "{\"job\":\"urn:x\",\"x\":[\"\\ud800\"]}",
+        "{\"job\":\"urn:x\",\"trace_id\":\"\\ud800\"}",
+        "{\"job\":\"urn:x\",\"meta\":{\"id\":\"\\ud800\"}}",
+        "{\"job\":\"urn:\\ud800\"}",
+    })
+    void loneSurrogateEscapeAnywhereIsPoison(String body) {
+        BodyVerdict.Result verdict = BodyVerdict.classify(body);
+        assertTrue(verdict.isPoison(), body);
+        assertNotNull(verdict.cause());
+        // The lenient decoder agrees that nothing usable is left: it never hands back the body's identity.
+        assertEquals("", EnvelopeCodec.urn(EnvelopeCodec.decode(body, w -> { })));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\\ud83d\\ude00\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\\uD83D\\uDE00\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\\ud800\\udc00\\udbff\\udfff\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\\ud7ff\\ue000\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\\\\ud800\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"\\ud83d\\ude00\":\"\\ud83d\\ude00\\ud83d\\ude00\"}}",
+        "{\"job\":\"urn:x\",\"data\":{\"s\":\"\uD83D\uDE00\"}}",
+    })
+    void validSurrogatePairsAndEscapedBackslashAreOk(String body) {
+        assertTrue(BodyVerdict.classify(body).isOk(), body);
+        assertEquals("urn:x", EnvelopeCodec.urn(EnvelopeCodec.decode(body, w -> { })));
     }
 
     @Test

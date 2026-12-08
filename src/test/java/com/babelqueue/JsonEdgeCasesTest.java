@@ -72,6 +72,49 @@ class JsonEdgeCasesTest {
         assertThrows(BabelQueueException.class, () -> Json.parse("\"abc"));
     }
 
+    @Test
+    void parsesAValidSurrogatePairEscapeIntoOneCodePoint() {
+        assertEquals("\uD83D\uDE00", Json.parse("\"\\ud83d\\ude00\""));
+        assertEquals("\uD83D\uDE00", Json.parse("\"\\uD83D\\uDE00\""));
+        assertEquals("\\ud800", Json.parse("\"\\\\ud800\""));
+        assertEquals("\uD7FF\uE000", Json.parse("\"\\ud7ff\\ue000\""));
+    }
+
+    /** ADR-0045 (I-JSON): an unpaired surrogate escape is a parse error in a value and in a member name. */
+    @Test
+    void rejectsUnpairedSurrogateEscapesInValuesAndKeys() {
+        for (String json : new String[] {
+            "\"\\ud800\"", "\"\\udc00\"", "\"\\ud800x\"", "\"\\ud800\\u0041\"", "\"\\ud83d\\ud83d\\ude00\"",
+            "\"\\ude00\\ud83d\"", "{\"\\ud800\":1}", "[\"\\udfff\"]", "{\"a\":{\"b\":\"\\ud83d\\ude00\\ud800\"}}",
+        }) {
+            assertThrows(BabelQueueException.class, () -> Json.parse(json), json);
+        }
+    }
+
+    @Test
+    void rejectsNonAsciiOrSignedHexInAUnicodeEscape() {
+        assertThrows(BabelQueueException.class, () -> Json.parse("\"\\u+041\""));
+        assertThrows(BabelQueueException.class, () -> Json.parse("\"\\u-041\""));
+        assertThrows(BabelQueueException.class, () -> Json.parse("\"\\u004g\""));
+    }
+
+    // ---- writer: unpaired surrogates (ADR-0045 encode side) ---------------------
+
+    @Test
+    void writeRefusesAHostStringWithAnUnpairedSurrogate() {
+        for (String s : new String[] {"\uD800", "\uDC00", "a\uD800b", "\uDE00\uD83D", "\uD83D\uDE00\uD800"}) {
+            assertThrows(BabelQueueException.class, () -> Json.write(s), s);
+            assertThrows(BabelQueueException.class, () -> Json.write(Map.of("k", s)), s);
+            assertThrows(BabelQueueException.class, () -> Json.write(Map.of(s, 1)), s);
+        }
+    }
+
+    @Test
+    void writeKeepsAValidSurrogatePairAsTheRawCharacter() {
+        assertEquals("\"\uD83D\uDE00\"", Json.write("\uD83D\uDE00"));
+        assertEquals("\"a\uD83D\uDE00b\"", Json.write("a\uD83D\uDE00b"));
+    }
+
     // ---- parser: numbers -------------------------------------------------------
 
     @Test
