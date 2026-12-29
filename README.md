@@ -7,6 +7,8 @@
 [![Live interop](https://img.shields.io/endpoint?url=https%3A%2F%2Fbabelqueue.com%2Fbadges%2Fnightly.json)](https://babelqueue.com/compatibility/)
 [![BabelQueue conformance](https://img.shields.io/badge/BabelQueue-conformance%20matrix-10B981.svg)](https://babelqueue.com/compatibility/)
 
+BabelQueue is an open-source, broker-agnostic message standard and SDK family that lets PHP (Laravel, Symfony), Python, Go, Node.js, Java and .NET services, plus Rust in a 0.x preview, exchange queue jobs over one strict, versioned JSON envelope on brokers you already run, such as Redis, RabbitMQ or Kafka, with no PHP `serialize()` on the wire. Documentation: [babelqueue.com](https://babelqueue.com).
+
 > **Polyglot Queues, Simplified.** Read and write the canonical BabelQueue message
 > envelope from Java — so your Java/Spring services exchange messages with Laravel,
 > Symfony, Python, Go and Node over one strict JSON format, on the broker you
@@ -25,14 +27,14 @@ Maven:
 <dependency>
     <groupId>com.babelqueue</groupId>
     <artifactId>babelqueue-core</artifactId>
-    <version>1.15.0</version>
+    <version>1.17.1</version>
 </dependency>
 ```
 
 Gradle:
 
 ```kotlin
-implementation("com.babelqueue:babelqueue-core:1.15.0")
+implementation("com.babelqueue:babelqueue-core:1.17.1")
 ```
 
 Requires Java **17+**.
