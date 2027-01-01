@@ -9,6 +9,17 @@ The envelope wire format is versioned separately by `meta.schema_version`
 
 ## [Unreleased]
 
+## [1.17.1] - 2026-12-29
+
+PATCH. No source, public API or wire change; the envelope stays at `schema_version: 1`.
+
+### Changed
+
+- Metadata only: the package description and the README introduction use the canonical BabelQueue
+  wording, and the README install snippet points at 1.17.1.
+- Dependency updates already on `main` ship with this release: the optional `opentelemetry-api` is managed at
+  1.69.0 (was 1.68.0), and the build uses `maven-surefire-plugin` 3.7.0.
+
 ## [1.17.0] - 2026-12-05
 
 Aligns the core with conformance 1.13.0 (ADR-0045, ACTION_PLAN X-30). The envelope stays at `schema_version: 1`; nothing
